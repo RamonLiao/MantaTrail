@@ -53,19 +53,29 @@ async function main(): Promise<void> {
   // include). The exact key casing of the Move fields (walrus_blob_id / content_hash)
   // and whether bytes arrive as number[] vs base64 string is gRPC-impl-specific.
   // TODO(e2e): confirm `object.json` field names + byte encoding on real run.
+  // CONFIRMED on testnet (2026-06-15): gRPC `object.json` returns the Move
+  // vector<u8> fields as STANDARD base64 strings (with `=` padding), not number[].
+  // Decode to 32 raw bytes, then re-encode: blob-id as URL-safe base64 (the
+  // canonical Walrus id the aggregator serves), content-hash as hex.
   const reader: ArtifactReader = {
     async read(objectId) {
       const res = await client.core.getObject({ objectId, include: { json: true } });
-      const fields = (res.object.json ?? {}) as Record<string, number[] | undefined>;
-      const blobIdBytes = fields.walrus_blob_id;
-      const hashBytes = fields.content_hash;
-      if (!blobIdBytes || !hashBytes) {
+      const fields = (res.object.json ?? {}) as Record<string, string | undefined>;
+      const blobIdB64 = fields.walrus_blob_id;
+      const hashB64 = fields.content_hash;
+      if (!blobIdB64 || !hashB64) {
         throw new Error(`artifact ${objectId} missing walrus_blob_id/content_hash`);
       }
-      // TODO(e2e): confirm field names + that walrus_blob_id round-trips base64url <-> 32 bytes
+      const blobIdBytes = Buffer.from(blobIdB64, 'base64');
+      const hashBytes = Buffer.from(hashB64, 'base64');
+      if (blobIdBytes.length !== 32 || hashBytes.length !== 32) {
+        throw new Error(
+          `artifact ${objectId} bad field lengths: blobId=${blobIdBytes.length} hash=${hashBytes.length} (expected 32/32)`,
+        );
+      }
       return {
-        walrusBlobId: Buffer.from(blobIdBytes).toString('base64url'),
-        contentHash: Buffer.from(hashBytes).toString('hex'),
+        walrusBlobId: blobIdBytes.toString('base64url'),
+        contentHash: hashBytes.toString('hex'),
       };
     },
   };
