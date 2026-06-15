@@ -1,0 +1,25 @@
+tasks/progress.md
+tasks/lessons.md
+
+# CLAUDE-related (global rule: never commit)
+.claude/
+CLAUDE.md
+move-notes.md
+move-task-log.md
+
+# secrets / env
+**/.env
+*.log
+
+# node
+**/node_modules/
+
+# move build artifacts
+move/**/build/
+
+# python
+**/.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/

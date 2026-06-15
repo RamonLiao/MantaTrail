@@ -1,0 +1,57 @@
+sequenceDiagram
+    actor User
+    participant FE as Frontend
+    participant ORCH as Orchestrator
+    participant BT as Backtester (Py)
+    participant WAL as Walrus
+    participant SUI as Sui
+
+    User->>FE: Ingest CSV / pick dataset
+    FE->>ORCH: POST /ingest (file)
+    ORCH->>WAL: PUT blob
+    WAL-->>ORCH: blob_id
+    ORCH->>ORCH: sha256(bytes)
+    ORCH->>FE: unsigned PTB (mint Artifact:Dataset)
+    User->>FE: wallet sign
+    FE->>SUI: execute PTB
+    SUI-->>FE: ArtifactCreated event
+
+    User->>FE: Author strategy (params)
+    FE->>ORCH: POST /strategy/propose
+    ORCH->>ORCH: Researcher-agent emits .py
+    ORCH->>WAL: PUT strategy blob
+    ORCH->>FE: unsigned PTB (mint Artifact:Strategy)
+    User->>FE: sign + execute
+    FE->>SUI: execute
+
+    User->>FE: Run backtest
+    FE->>ORCH: POST /backtest/run
+    ORCH->>BT: invoke vectorbt
+    BT->>WAL: GET dataset, GET strategy
+    BT->>BT: simulate
+    BT->>WAL: PUT equity curve + trade log
+    BT-->>ORCH: result blob_ids + hashes
+    ORCH->>FE: unsigned PTB (mint Artifact:Result + 2 LineageEdges)
+    User->>FE: sign + execute
+    FE->>SUI: execute
+    SUI-->>FE: events
+    Note over FE: Lineage DAG re-renders
+
+    User->>FE: Click node → Verify
+    FE->>WAL: GET blob
+    FE->>FE: sha256(bytes) == on-chain hash?
+    FE-->>User: ✅ or ❌
+
+    Note over User,SUI: UC-2 Seal-gated signal sale
+    actor Seller
+    participant SEAL as Seal key servers
+    Seller->>ORCH: encrypt strategy (Seal)
+    ORCH->>WAL: PUT ciphertext blob
+    Seller->>SUI: mint Artifact{encrypted} → freeze → list()
+    User->>FE: Subscribe (pay SUI)
+    FE->>SUI: subscribe(listing, Coin) → Subscription minted, fee split
+    User->>SEAL: request decryption key
+    SEAL->>SUI: dry-run seal_approve(id, sub, listing, clock)
+    SUI-->>SEAL: ok (paid + not expired) / abort
+    SEAL-->>User: key share (t-of-n) → decrypt
+    Note over User: lineage stayed public the whole time

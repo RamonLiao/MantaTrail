@@ -1,0 +1,20 @@
+{
+  "network": "testnet",
+  "publishedAt": "2026-06-10",
+  "suiVersion": "1.73.1-ff1fe0ec4551",
+  "protocol": 124,
+  "packageId": "0xbf7c442a93c452f855df549963dc09b9e306e163cbc2725b18025827e1148aee",
+  "modules": ["artifact", "lineage", "signal_market", "workspace"],
+  "upgradeCapId": "0xd485a2902697217abebc16ed62d636dd9fdb118a3f3a83178dd369db2e70f813",
+  "sharedObjects": {
+    "treasury": {
+      "id": "0xfd61fd9249087e99771dd23ee3216621e33cdc12ae6a5de24fecec5a4eb9b9fc",
+      "initialSharedVersion": 894910444
+    }
+  },
+  "ownedObjects": {
+    "treasuryCap": "0xb5c83dc19db3e4b62c6b5280093dd18aa06ce6621f58ca9ca47cc0f48ce05d65"
+  },
+  "deployer": "0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c",
+  "gasCostMist": 63071480
+}

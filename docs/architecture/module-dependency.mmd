@@ -1,0 +1,35 @@
+graph TD
+    subgraph "Move Package: quantlab"
+        WS[workspace<br/>Workspace shared · OwnerCap/MemberCap owned]
+        ART[artifact<br/>Artifact frozen]
+        LIN[lineage<br/>LineageEdge frozen]
+        MKT[signal_market<br/>SignalListing · Subscription · seal_approve]
+    end
+
+    subgraph "Off-chain (TS/Python)"
+        FE[Frontend<br/>React + dApp-kit + zkLogin]
+        ORCH[Orchestrator<br/>Node/TS · PTB · Seal enc]
+        BT[Backtester worker<br/>Python + vectorbt]
+        IDX[Indexer<br/>Node/TS over gRPC]
+    end
+
+    subgraph "External"
+        WAL[(Walrus<br/>blobs / Seal ciphertext)]
+        SUI[(Sui<br/>objects + events)]
+        SEAL[Seal key servers<br/>threshold t-of-n]
+    end
+
+    ART --> WS
+    LIN --> ART
+    MKT --> ART
+
+    FE --> ORCH
+    FE --> IDX
+    ORCH --> BT
+    ORCH --> WAL
+    ORCH --> SUI
+    BT --> WAL
+    IDX --> SUI
+    FE -.zkLogin/wallet sign PTB.-> SUI
+    SEAL -.dry-run seal_approve.-> MKT
+    FE -.decrypt via.-> SEAL
