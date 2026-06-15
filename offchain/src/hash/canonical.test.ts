@@ -18,3 +18,7 @@ test('hexToBytes rejects odd-length / non-hex', () => {
   assert.throws(() => hexToBytes('abc'));
   assert.throws(() => hexToBytes('zz'));
 });
+
+test('hexToBytes rejects partially-invalid byte (fg)', () => {
+  assert.throws(() => hexToBytes('fg'));
+});
