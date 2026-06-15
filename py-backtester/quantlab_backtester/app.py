@@ -32,7 +32,6 @@ def run(req: RunRequest, walrus: Walrus = Depends(get_walrus)) -> RunResponse:
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    result_blob_id = walrus.store(payload)
     metadata = json.dumps(
         {"seed": req.seed, "params": req.params, "strategy_blob_id": req.strategy_blob_id},
         separators=(",", ":"),
@@ -40,6 +39,7 @@ def run(req: RunRequest, walrus: Walrus = Depends(get_walrus)) -> RunResponse:
     if len(metadata.encode("utf-8")) > 512:
         raise HTTPException(status_code=400, detail="metadata exceeds 512 bytes")
 
+    result_blob_id = walrus.store(payload)
     return RunResponse(
         result_blob_id=result_blob_id,
         result_content_hash=sha256_hex(payload),

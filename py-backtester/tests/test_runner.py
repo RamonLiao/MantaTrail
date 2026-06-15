@@ -23,3 +23,19 @@ def test_run_rejects_bad_strategy():
     import pytest
     with pytest.raises(ValueError):
         run_backtest(_dataset_csv(), b"not json", params={}, seed=0)
+
+def test_run_rejects_fast_ge_slow():
+    import pytest
+    with pytest.raises(ValueError):
+        run_backtest(_dataset_csv(), json.dumps({"fast": 8, "slow": 3}).encode("utf-8"), params={}, seed=0)
+
+def test_run_rejects_missing_close_column():
+    import pytest
+    bad_csv = b"open\n1\n2\n3\n"
+    with pytest.raises(ValueError):
+        run_backtest(bad_csv, STRATEGY, params={}, seed=0)
+
+def test_run_rejects_missing_strategy_keys():
+    import pytest
+    with pytest.raises(ValueError):
+        run_backtest(_dataset_csv(), json.dumps({"fast": 3}).encode("utf-8"), params={}, seed=0)

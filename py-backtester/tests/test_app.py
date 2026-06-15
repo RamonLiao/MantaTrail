@@ -65,3 +65,16 @@ def test_run_400_on_bad_strategy():
     }
     r = c.post("/run", json=body)
     assert r.status_code == 400
+
+def test_run_400_on_oversized_metadata_stores_no_blob():
+    ds, st = _dataset_csv(), STRATEGY
+    w = FakeWalrus({"DS": ds, "ST": st})
+    c = _client(w)
+    body = {
+        "dataset_blob_id": "DS", "dataset_content_hash": sha256_hex(ds),
+        "strategy_blob_id": "ST", "strategy_content_hash": sha256_hex(st),
+        "params": {"junk": "x" * 600}, "seed": 0,
+    }
+    r = c.post("/run", json=body)
+    assert r.status_code == 400
+    assert w.stored == {}   # no orphan blob persisted
