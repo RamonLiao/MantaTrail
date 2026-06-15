@@ -11,18 +11,28 @@
  * backtester + Walrus. It is not run in CI/tests; it only needs to typecheck.
  */
 import { SuiGrpcClient } from '@mysten/sui/grpc';
+import { Transaction } from '@mysten/sui/transactions';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
 import { BacktesterClient } from './backtester/client.ts';
 import { DeployerKeySigner } from './sign/signer.ts';
 import { runBacktestPipeline, type ArtifactReader } from './pipeline/backtest.ts';
-import { buildCommitBacktest } from './commit_backtest.ts';
-import { hexToBytes } from './hash/canonical.ts';
 
 function reqEnv(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`missing required env: ${name}`);
   return v;
+}
+
+// TODO(e2e): confirm canonical Walrus blob-id encoding via the sui-walrus skill on the real run.
+// Best-guess: Walrus blob ids are 256-bit, base64url-encoded. Decode to 32 raw bytes.
+function walrusBlobIdToBytes(blobId: string): Uint8Array {
+  const b64 = blobId.replace(/-/g, '+').replace(/_/g, '/');
+  const bytes = new Uint8Array(Buffer.from(b64, 'base64'));
+  if (bytes.length !== 32) {
+    throw new Error(`expected 32-byte Walrus blob id, got ${bytes.length} from "${blobId}" (confirm encoding)`);
+  }
+  return bytes;
 }
 
 async function main(): Promise<void> {
@@ -52,8 +62,9 @@ async function main(): Promise<void> {
       if (!blobIdBytes || !hashBytes) {
         throw new Error(`artifact ${objectId} missing walrus_blob_id/content_hash`);
       }
+      // TODO(e2e): confirm field names + that walrus_blob_id round-trips base64url <-> 32 bytes
       return {
-        walrusBlobId: Buffer.from(blobIdBytes).toString('hex'),
+        walrusBlobId: Buffer.from(blobIdBytes).toString('base64url'),
         contentHash: Buffer.from(hashBytes).toString('hex'),
       };
     },
@@ -62,28 +73,17 @@ async function main(): Promise<void> {
   const backtester = new BacktesterClient({ baseUrl: reqEnv('BACKTESTER_URL') });
   const signer = new DeployerKeySigner(client, keypair);
 
-  // TODO(e2e): confirm canonical Walrus blob-id -> 32B encoding on real run.
   const result = await runBacktestPipeline(
     { packageId, memberCapId, datasetId, strategyId, params: { fast: 3, slow: 8 }, seed: 42 },
     {
       reader,
       backtester,
-      walrusBlobIdToBytes: (id) => hexToBytes(id.padEnd(64, '0').slice(0, 64)),
+      walrusBlobIdToBytes,
     },
   );
 
-  // Re-build the same PTB and submit with the deployer key.
-  const tx = buildCommitBacktest({
-    packageId,
-    memberCapId,
-    datasetId,
-    strategyId,
-    walrusBlobId: hexToBytes(result.resultContentHash),
-    contentHash: hexToBytes(result.resultContentHash),
-    metadata: JSON.stringify({ seed: 42 }),
-    encrypted: false,
-    sealId: new Uint8Array(0),
-  });
+  // Submit the exact tx the pipeline built + validated (byte-identical), not a rebuild.
+  const tx = Transaction.from(result.unsignedPtb);
   const submitted = await signer.signAndSubmit(tx);
   console.log('digest:', submitted.digest);
   console.log('created objects:', submitted.createdCount); // expect 3

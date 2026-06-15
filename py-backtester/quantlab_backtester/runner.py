@@ -23,6 +23,11 @@ def run_backtest(
 
     Pure compute: callers fetch+verify blobs before calling. No Walrus, no chain.
     Deterministic for fixed (dataset, strategy, seed) -> reproducible content hash.
+
+    Strategy parameters (e.g. fast/slow MA windows) come from the STRATEGY BLOB
+    (`strategy_bytes`). The `params` argument is carried into result metadata only
+    and does NOT feed the compute path — it never overrides the strategy blob's
+    values. Changing `params` will not change the backtest output or content hash.
     """
     np.random.seed(seed)
 
