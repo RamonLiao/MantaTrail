@@ -65,8 +65,10 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   PRIMARY KEY (tx_digest, event_seq)
 );
 CREATE INDEX IF NOT EXISTS subs_listing ON subscriptions (listing_id);
+-- Resume cursor = opaque Sui GraphQL connection page token (fed to `after`).
+-- NOT {tx_digest,event_seq}: those are the per-row dedup key (a different
+-- namespace); connection cursors are opaque base64 ({"t":checkpoint,"e":idx}).
 CREATE TABLE IF NOT EXISTS cursor (
-  id        INTEGER PRIMARY KEY CHECK (id = 0),
-  tx_digest TEXT NOT NULL,
-  event_seq TEXT NOT NULL
+  id         INTEGER PRIMARY KEY CHECK (id = 0),
+  page_token TEXT NOT NULL
 );

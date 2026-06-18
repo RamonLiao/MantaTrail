@@ -15,8 +15,8 @@ function sampleBatch(): IndexedRow[] {
 
 test('commitBatch persists rows + cursor; graph assembles', async () => {
   const s = new MemStore();
-  await s.commitBatch(sampleBatch(), { txDigest: 'T1', eventSeq: '4' });
-  assert.deepEqual(await s.getCursor(), { txDigest: 'T1', eventSeq: '4' });
+  await s.commitBatch(sampleBatch(), 'TOK_4');
+  assert.equal(await s.getCursor(), 'TOK_4');
   const g = await s.getGraph('0xw');
   assert.equal(g.nodes.length, 2);
   assert.equal(g.edges.length, 1);
@@ -26,8 +26,8 @@ test('commitBatch persists rows + cursor; graph assembles', async () => {
 
 test('idempotent: replaying the same batch does not duplicate rows', async () => {
   const s = new MemStore();
-  await s.commitBatch(sampleBatch(), { txDigest: 'T1', eventSeq: '4' });
-  await s.commitBatch(sampleBatch(), { txDigest: 'T1', eventSeq: '4' });
+  await s.commitBatch(sampleBatch(), 'TOK_4');
+  await s.commitBatch(sampleBatch(), 'TOK_4');
   const g = await s.getGraph('0xw');
   assert.equal(g.nodes.length, 2);
   assert.equal(g.edges.length, 1);
@@ -41,7 +41,7 @@ test('current membership = latest added per (workspace, member)', async () => {
       { kind: 'member_change', workspaceId: '0xw', member: '0xm', added: true, txDigest: 'T1', eventSeq: '1' },
       { kind: 'member_change', workspaceId: '0xw', member: '0xm', added: false, txDigest: 'T2', eventSeq: '0' },
     ],
-    { txDigest: 'T2', eventSeq: '0' },
+    'TOK_T2_0',
   );
   const ws = await s.getWorkspace('0xw');
   assert.deepEqual(ws?.members, []); // removed
@@ -49,8 +49,8 @@ test('current membership = latest added per (workspace, member)', async () => {
 
 test('atomic: a throwing row aborts the whole batch, cursor unchanged', async () => {
   const s = new MemStore();
-  await s.commitBatch(sampleBatch(), { txDigest: 'T1', eventSeq: '4' });
+  await s.commitBatch(sampleBatch(), 'TOK_4');
   // @ts-expect-error inject a malformed row to force a throw mid-batch
-  await assert.rejects(s.commitBatch([{ kind: 'nope' }], { txDigest: 'T9', eventSeq: '9' }));
-  assert.deepEqual(await s.getCursor(), { txDigest: 'T1', eventSeq: '4' });
+  await assert.rejects(s.commitBatch([{ kind: 'nope' }], 'TOK_9'));
+  assert.equal(await s.getCursor(), 'TOK_4');
 });

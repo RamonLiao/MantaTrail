@@ -18,13 +18,13 @@ test('PgStore: commitBatch is idempotent + atomic + reads assemble graph', { ski
     { kind: 'artifact', artifactId: '0xa2', workspaceId: '0xw', artifactKind: 2, walrusBlobIdHex: 'cc', contentHashHex: 'dd', creator: '0xo', createdAtMs: '3', encrypted: false, txDigest: 'T1', eventSeq: '2' },
     { kind: 'lineage_edge', edgeId: '0xe1', workspaceId: '0xw', fromArtifact: '0xa1', toArtifact: '0xa2', transformKind: 1, createdAtMs: '4', txDigest: 'T1', eventSeq: '3' },
   ];
-  await s.commitBatch(rows, { txDigest: 'T1', eventSeq: '3' });
-  await s.commitBatch(rows, { txDigest: 'T1', eventSeq: '3' }); // replay -> no dupes
+  await s.commitBatch(rows, 'TOK_3');
+  await s.commitBatch(rows, 'TOK_3'); // replay -> no dupes
 
   const g = await s.getGraph('0xw');
   assert.equal(g.nodes.length, 2);
   assert.equal(g.edges.length, 1);
-  assert.deepEqual(await s.getCursor(), { txDigest: 'T1', eventSeq: '3' });
+  assert.equal(await s.getCursor(), 'TOK_3');
   await s.close();
 });
 
@@ -42,7 +42,7 @@ test('PgStore: latest membership uses insertion order, not TEXT (event_seq 10 > 
       { kind: 'member_change', workspaceId: '0xw', member: '0xm', added: true, txDigest: 'TX', eventSeq: '2' },
       { kind: 'member_change', workspaceId: '0xw', member: '0xm', added: false, txDigest: 'TX', eventSeq: '10' },
     ],
-    { txDigest: 'TX', eventSeq: '10' },
+    'TOK_TX_10',
   );
   const ws = await s.getWorkspace('0xw');
   assert.deepEqual(ws?.members, []); // removed wins (insertion order), despite '10' < '2' as TEXT
@@ -57,15 +57,15 @@ test('PgStore: a throwing row rolls back the whole batch + cursor (atomic)', { s
   await s.truncateAll();
   await s.commitBatch(
     [{ kind: 'workspace', workspaceId: '0xw', owner: '0xo', name: 'd', createdAtMs: '1', txDigest: 'T1', eventSeq: '0' }],
-    { txDigest: 'T1', eventSeq: '0' },
+    'TOK_BASE',
   );
   const badBatch: IndexedRow[] = [
     { kind: 'workspace', workspaceId: '0xw2', owner: '0xo', name: 'd2', createdAtMs: '5', txDigest: 'T2', eventSeq: '0' },
     // @ts-expect-error inject a malformed row to force applyRow to throw mid-transaction
     { kind: 'nope' },
   ];
-  await assert.rejects(s.commitBatch(badBatch, { txDigest: 'T2', eventSeq: '9' }));
-  assert.deepEqual(await s.getCursor(), { txDigest: 'T1', eventSeq: '0' }); // unchanged
+  await assert.rejects(s.commitBatch(badBatch, 'TOK_BAD'));
+  assert.equal(await s.getCursor(), 'TOK_BASE'); // unchanged
   assert.equal((await s.listWorkspaces()).length, 1); // 0xw2 rolled back, only 0xw survives
   await s.close();
 });

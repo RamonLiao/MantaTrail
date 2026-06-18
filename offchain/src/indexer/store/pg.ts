@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import type { ArtifactRow, Cursor, EdgeRow, IndexedRow, ListingRow, SubscriptionRow, WorkspaceRow } from '../types.ts';
+import type { ArtifactRow, EdgeRow, IndexedRow, ListingRow, SubscriptionRow, WorkspaceRow } from '../types.ts';
 import type { Store } from './types.ts';
 
 const SCHEMA_PATH = fileURLToPath(new URL('./schema.sql', import.meta.url));
@@ -22,21 +22,20 @@ export class PgStore implements Store {
     await this.pool.query('TRUNCATE workspaces, member_changes, artifacts, lineage_edges, listings, subscriptions, cursor');
   }
 
-  async getCursor(): Promise<Cursor | null> {
-    const r = await this.pool.query<{ tx_digest: string; event_seq: string }>('SELECT tx_digest, event_seq FROM cursor WHERE id = 0');
-    const row = r.rows[0];
-    return row ? { txDigest: row.tx_digest, eventSeq: row.event_seq } : null;
+  async getCursor(): Promise<string | null> {
+    const r = await this.pool.query<{ page_token: string }>('SELECT page_token FROM cursor WHERE id = 0');
+    return r.rows[0]?.page_token ?? null;
   }
 
-  async commitBatch(rows: IndexedRow[], cursor: Cursor): Promise<void> {
+  async commitBatch(rows: IndexedRow[], cursor: string): Promise<void> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       for (const r of rows) await this.applyRow(client, r);
       await client.query(
-        `INSERT INTO cursor (id, tx_digest, event_seq) VALUES (0, $1, $2)
-         ON CONFLICT (id) DO UPDATE SET tx_digest = EXCLUDED.tx_digest, event_seq = EXCLUDED.event_seq`,
-        [cursor.txDigest, cursor.eventSeq],
+        `INSERT INTO cursor (id, page_token) VALUES (0, $1)
+         ON CONFLICT (id) DO UPDATE SET page_token = EXCLUDED.page_token`,
+        [cursor],
       );
       await client.query('COMMIT');
     } catch (err) {

@@ -1,8 +1,8 @@
-import type { ArtifactRow, Cursor, EdgeRow, IndexedRow, ListingRow, SubscriptionRow, WorkspaceRow } from '../types.ts';
+import type { ArtifactRow, EdgeRow, IndexedRow, ListingRow, SubscriptionRow, WorkspaceRow } from '../types.ts';
 import type { Store } from './types.ts';
 
 interface State {
-  cursor: Cursor | null;
+  cursor: string | null;
   workspaces: Map<string, WorkspaceRow>;
   members: Map<string, boolean>; // key: `${ws}|${member}` -> latest added
   artifacts: Map<string, ArtifactRow>;
@@ -32,11 +32,11 @@ export class MemStore implements Store {
 
   async init(): Promise<void> {}
   async close(): Promise<void> {}
-  async getCursor(): Promise<Cursor | null> {
+  async getCursor(): Promise<string | null> {
     return this.state.cursor;
   }
 
-  async commitBatch(rows: IndexedRow[], cursor: Cursor): Promise<void> {
+  async commitBatch(rows: IndexedRow[], cursor: string): Promise<void> {
     const next = clone(this.state); // working copy; thrown error never touches this.state
     for (const r of rows) this.apply(next, r);
     next.cursor = cursor;

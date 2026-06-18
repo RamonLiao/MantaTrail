@@ -1,14 +1,19 @@
-import type { Cursor, RawEvent } from '../types.ts';
+import type { RawEvent } from '../types.ts';
 import type { EventSource, PollResult } from './types.ts';
 
+// Wire shape confirmed against live testnet GraphQL (graphql.testnet.sui.io, 2026-06-18).
 export interface GqlNode {
-  type: { repr: string };
-  json: Record<string, unknown>;
-  transactionBlock: { digest: string };
+  contents: { type: { repr: string }; json: Record<string, unknown> };
+  transaction: { digest: string };
   sequenceNumber: number | string;
 }
+export interface GqlEdge {
+  /** Opaque pagination cursor for this edge (== pageInfo.endCursor on the last edge). */
+  cursor: string;
+  node: GqlNode;
+}
 export interface GqlResponse {
-  data?: { events: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: GqlNode[] } };
+  data?: { events: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; edges: GqlEdge[] } };
   errors?: { message: string }[];
 }
 
@@ -20,31 +25,33 @@ export interface GraphqlSourceOpts {
   execute?: GqlExecutor;
 }
 
-// ⚠ CONFIRM exact field names against the live testnet GraphQL schema on e2e (Task 8).
+// Filter by `type: <package>` (NOT `emittingModule` — that arg does not exist;
+// the EventFilter input has `module`/`type`). Event payload is under `contents`
+// (a MoveValue: `type.repr` + parsed `json`); the tx digest is `transaction.digest`.
 export const QUERY = `
 query($pkg: String!, $after: String) {
-  events(filter: { emittingModule: $pkg }, after: $after, first: 50) {
+  events(filter: { type: $pkg }, after: $after, first: 50) {
     pageInfo { hasNextPage endCursor }
-    nodes { type { repr } json transactionBlock { digest } sequenceNumber }
+    edges {
+      cursor
+      node { contents { type { repr } json } transaction { digest } sequenceNumber }
+    }
   }
 }`;
-
-function serializeCursor(c: Cursor): string {
-  return `${c.txDigest}:${c.eventSeq}`;
-}
 
 export function mapResponse(res: GqlResponse): PollResult {
   if (res.errors?.length) throw new Error(`graphql error: ${res.errors.map((e) => e.message).join('; ')}`);
   if (!res.data) throw new Error('graphql: empty data');
   const conn = res.data.events;
-  const events: RawEvent[] = conn.nodes.map((n) => ({
-    type: n.type.repr,
-    parsedJson: n.json,
-    txDigest: n.transactionBlock.digest,
-    eventSeq: String(n.sequenceNumber),
+  const events: RawEvent[] = conn.edges.map((e) => ({
+    type: e.node.contents.type.repr,
+    parsedJson: e.node.contents.json,
+    txDigest: e.node.transaction.digest,
+    eventSeq: String(e.node.sequenceNumber),
   }));
-  const last = events[events.length - 1];
-  const cursor: Cursor = last ? { txDigest: last.txDigest, eventSeq: last.eventSeq } : { txDigest: '', eventSeq: '' };
+  // Resume token is the opaque connection cursor, NOT {txDigest,eventSeq}.
+  // Empty page -> null (writer never commits an empty page, so this is unused).
+  const cursor = events.length ? conn.pageInfo.endCursor : null;
   return { events, cursor, hasMore: conn.pageInfo.hasNextPage };
 }
 
@@ -69,8 +76,7 @@ export class GraphqlEventSource implements EventSource {
     return (await res.json()) as GqlResponse;
   }
 
-  async poll(cursor: Cursor | null): Promise<PollResult> {
-    const after = cursor ? serializeCursor(cursor) : null;
+  async poll(after: string | null): Promise<PollResult> {
     const res = await this.execute(QUERY, { pkg: this.packageId, after });
     return mapResponse(res);
   }

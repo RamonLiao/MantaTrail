@@ -1,8 +1,6 @@
-/** Sui's native event cursor — also our idempotency dedup key. */
-export interface Cursor {
-  txDigest: string;
-  eventSeq: string;
-}
+// Per-event idempotency dedup key = {txDigest, eventSeq}, carried as plain fields on
+// RawEvent/IndexedRow. NOT the resume cursor — that is the opaque GraphQL page token
+// (string) persisted separately by the Store. Two different namespaces.
 
 /** Normalized event from any EventSource. parsedJson keys are Move field names (snake_case). */
 export interface RawEvent {

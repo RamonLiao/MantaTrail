@@ -8,6 +8,9 @@ export async function runWriterOnce(source: EventSource, store: Store): Promise<
   for (;;) {
     const page = await source.poll(cursor);
     if (page.events.length === 0) return;
+    // Non-empty page must carry a resume token (mapResponse contract). Fail loud
+    // rather than persist null and silently restart from genesis next run.
+    if (page.cursor === null) throw new Error('writer: non-empty page returned null cursor');
     const rows = page.events.map(parseEvent); // throws -> nothing committed this page
     await store.commitBatch(rows, page.cursor);
     cursor = page.cursor;
