@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
   event_seq     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS member_changes (
+  ingest_seq   BIGSERIAL,
   tx_digest    TEXT NOT NULL,
   event_seq    TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
@@ -14,7 +15,11 @@ CREATE TABLE IF NOT EXISTS member_changes (
   added        BOOLEAN NOT NULL,
   PRIMARY KEY (tx_digest, event_seq)
 );
-CREATE INDEX IF NOT EXISTS member_changes_ws ON member_changes (workspace_id, member);
+-- ingest_seq = insertion order. The writer commits pages and rows in on-chain
+-- order, so MAX(ingest_seq) per member is the latest add/remove. Do NOT order by
+-- (tx_digest, event_seq): those are TEXT (lexicographic, e.g. '10' < '2') and
+-- tx_digest base58 has no relation to chain order.
+CREATE INDEX IF NOT EXISTS member_changes_ws ON member_changes (workspace_id, member, ingest_seq);
 CREATE TABLE IF NOT EXISTS artifacts (
   artifact_id    TEXT PRIMARY KEY,
   workspace_id   TEXT NOT NULL,

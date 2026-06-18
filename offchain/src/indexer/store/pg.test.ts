@@ -27,3 +27,45 @@ test('PgStore: commitBatch is idempotent + atomic + reads assemble graph', { ski
   assert.deepEqual(await s.getCursor(), { txDigest: 'T1', eventSeq: '3' });
   await s.close();
 });
+
+// Regression for the TEXT-ordering bug: add at event_seq '2', remove at '10' in the
+// SAME tx. Lexicographically '10' < '2', so a (tx_digest,event_seq) DESC ordering
+// would resolve the ADD as "latest" and wrongly report the member present.
+// Must resolve by ingest_seq (insertion order) → member is removed.
+test('PgStore: latest membership uses insertion order, not TEXT (event_seq 10 > 2)', { skip: !URL ? 'DATABASE_URL not set' : false }, async () => {
+  const s = new PgStore(URL!);
+  await s.init();
+  await s.truncateAll();
+  await s.commitBatch(
+    [
+      { kind: 'workspace', workspaceId: '0xw', owner: '0xo', name: 'd', createdAtMs: '1', txDigest: 'TX', eventSeq: '0' },
+      { kind: 'member_change', workspaceId: '0xw', member: '0xm', added: true, txDigest: 'TX', eventSeq: '2' },
+      { kind: 'member_change', workspaceId: '0xw', member: '0xm', added: false, txDigest: 'TX', eventSeq: '10' },
+    ],
+    { txDigest: 'TX', eventSeq: '10' },
+  );
+  const ws = await s.getWorkspace('0xw');
+  assert.deepEqual(ws?.members, []); // removed wins (insertion order), despite '10' < '2' as TEXT
+  await s.close();
+});
+
+// C2: the BEGIN/ROLLBACK atomicity path. A malformed row thrown mid-batch must roll
+// back ALL rows AND leave the cursor unchanged — the load-bearing co-commit guarantee.
+test('PgStore: a throwing row rolls back the whole batch + cursor (atomic)', { skip: !URL ? 'DATABASE_URL not set' : false }, async () => {
+  const s = new PgStore(URL!);
+  await s.init();
+  await s.truncateAll();
+  await s.commitBatch(
+    [{ kind: 'workspace', workspaceId: '0xw', owner: '0xo', name: 'd', createdAtMs: '1', txDigest: 'T1', eventSeq: '0' }],
+    { txDigest: 'T1', eventSeq: '0' },
+  );
+  const badBatch: IndexedRow[] = [
+    { kind: 'workspace', workspaceId: '0xw2', owner: '0xo', name: 'd2', createdAtMs: '5', txDigest: 'T2', eventSeq: '0' },
+    // @ts-expect-error inject a malformed row to force applyRow to throw mid-transaction
+    { kind: 'nope' },
+  ];
+  await assert.rejects(s.commitBatch(badBatch, { txDigest: 'T2', eventSeq: '9' }));
+  assert.deepEqual(await s.getCursor(), { txDigest: 'T1', eventSeq: '0' }); // unchanged
+  assert.equal((await s.listWorkspaces()).length, 1); // 0xw2 rolled back, only 0xw survives
+  await s.close();
+});

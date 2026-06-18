@@ -106,13 +106,13 @@ export class PgStore implements Store {
     const w = await this.pool.query('SELECT workspace_id, owner, name, created_at_ms FROM workspaces WHERE workspace_id = $1', [id]);
     const row = w.rows[0];
     if (!row) return null;
-    // current membership = latest `added` per member (ordered by cursor)
+    // current membership = latest `added` per member, by insertion order
+    // (ingest_seq). NOT by (tx_digest, event_seq): those are TEXT → lexicographic
+    // ('10' < '2') and tx_digest base58 ≠ chain order.
     const m = await this.pool.query(
-      `SELECT member, added FROM member_changes WHERE workspace_id = $1
-       AND (tx_digest, event_seq) IN (
-         SELECT tx_digest, event_seq FROM member_changes mc2
-         WHERE mc2.workspace_id = $1 AND mc2.member = member_changes.member
-         ORDER BY tx_digest DESC, event_seq DESC LIMIT 1)`,
+      `SELECT DISTINCT ON (member) member, added FROM member_changes
+       WHERE workspace_id = $1
+       ORDER BY member, ingest_seq DESC`,
       [id],
     );
     const members = m.rows.filter((x) => x.added).map((x) => x.member);

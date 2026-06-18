@@ -16,6 +16,22 @@ GraphQL `events` connection. CONFIRM before trusting indexed data:
    gRPC returned standard base64 (lessons.md 2026-06-15). If GraphQL differs,
    fix `decodeBytes32` in `parse.ts` ONLY.
 
+## ⚠ Second unknown, coupled to the first: pagination cursor namespace (review I1)
+`writer.ts` persists the dedup cursor as `{txDigest, eventSeq}` and `graphql.ts`
+`serializeCursor` feeds `"<txDigest>:<eventSeq>"` to the `after` arg. **Sui GraphQL
+connection cursors are opaque base64 tokens, NOT `digest:seq`** — `after:"D0:5"` will
+likely be rejected/misread by the live endpoint, so resume-after-restart is UNPROVEN.
+During the probe (step 1 above) also capture `pageInfo.endCursor` and a node's cursor:
+- if `after` needs the opaque `endCursor`, change `mapResponse` to carry `endCursor`
+  and have the source pass IT to `after` (keep `{txDigest,eventSeq}` only as the DB
+  dedup key — the two are different namespaces, do not conflate them).
+- verify restart-resume explicitly: stop the writer mid-stream, restart, confirm it
+  resumes with no gaps and no reprocessing (this is the I1 acceptance test).
+
+Note (review I2/I3): an empty page with `hasMore:true` would stall the drain (safe —
+no cursor corruption, since empty pages never reach `commitBatch`). Not expected with
+`first:50` filtered queries; revisit only if the probe shows server-side empty pages.
+
 ## Run
 1. set -a; source offchain/.env; set +a
 2. npm run indexer:writer   # in one shell — watch it advance the cursor
