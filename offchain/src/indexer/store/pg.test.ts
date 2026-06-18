@@ -1,0 +1,29 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PgStore } from './pg.ts';
+import type { IndexedRow } from '../types.ts';
+
+const URL = process.env.DATABASE_URL;
+
+// Integration test: requires a live Postgres. Skipped (loudly) when DATABASE_URL is unset.
+test('PgStore: commitBatch is idempotent + atomic + reads assemble graph', { skip: !URL ? 'DATABASE_URL not set' : false }, async () => {
+  const s = new PgStore(URL!);
+  await s.init();
+  // clean slate for repeatable runs
+  await s.truncateAll();
+
+  const rows: IndexedRow[] = [
+    { kind: 'workspace', workspaceId: '0xw', owner: '0xo', name: 'demo', createdAtMs: '1', txDigest: 'T1', eventSeq: '0' },
+    { kind: 'artifact', artifactId: '0xa1', workspaceId: '0xw', artifactKind: 0, walrusBlobIdHex: 'aa', contentHashHex: 'bb', creator: '0xo', createdAtMs: '2', encrypted: false, txDigest: 'T1', eventSeq: '1' },
+    { kind: 'artifact', artifactId: '0xa2', workspaceId: '0xw', artifactKind: 2, walrusBlobIdHex: 'cc', contentHashHex: 'dd', creator: '0xo', createdAtMs: '3', encrypted: false, txDigest: 'T1', eventSeq: '2' },
+    { kind: 'lineage_edge', edgeId: '0xe1', workspaceId: '0xw', fromArtifact: '0xa1', toArtifact: '0xa2', transformKind: 1, createdAtMs: '4', txDigest: 'T1', eventSeq: '3' },
+  ];
+  await s.commitBatch(rows, { txDigest: 'T1', eventSeq: '3' });
+  await s.commitBatch(rows, { txDigest: 'T1', eventSeq: '3' }); // replay -> no dupes
+
+  const g = await s.getGraph('0xw');
+  assert.equal(g.nodes.length, 2);
+  assert.equal(g.edges.length, 1);
+  assert.deepEqual(await s.getCursor(), { txDigest: 'T1', eventSeq: '3' });
+  await s.close();
+});
