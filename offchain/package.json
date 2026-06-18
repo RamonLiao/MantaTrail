@@ -8,7 +8,9 @@
     "test": "node --import tsx --test 'src/**/*.test.ts'",
     "dry-run": "node --import tsx src/dry_run_commit_backtest.ts",
     "serve": "node --import tsx src/api/server_main.ts",
-    "e2e": "node --import tsx src/run_backtest_e2e.ts"
+    "e2e": "node --import tsx src/run_backtest_e2e.ts",
+    "indexer:writer": "node --import tsx src/indexer/writer_main.ts",
+    "indexer:reader": "node --import tsx src/indexer/reader/server_main.ts"
   },
   "dependencies": {
     "@mysten/seal": "^1.1.3",
