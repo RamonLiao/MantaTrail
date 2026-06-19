@@ -72,3 +72,12 @@ CREATE TABLE IF NOT EXISTS cursor (
   id         INTEGER PRIMARY KEY CHECK (id = 0),
   page_token TEXT NOT NULL
 );
+-- Migrate a pre-existing cursor(tx_digest,event_seq) DB: CREATE IF NOT EXISTS is a
+-- no-op on the old shape, so getCursor() would crash with "page_token does not
+-- exist". Add the column (nullable -> old row resyncs from genesis once, which is
+-- correct: the old {tx,seq} value is meaningless as an opaque page token) and drop
+-- the dead columns. Idempotent on a fresh DB. (No general migration framework — MVP
+-- convention is CREATE IF NOT EXISTS; this guards the one read-path crash.)
+ALTER TABLE cursor ADD COLUMN IF NOT EXISTS page_token TEXT;
+ALTER TABLE cursor DROP COLUMN IF EXISTS tx_digest;
+ALTER TABLE cursor DROP COLUMN IF EXISTS event_seq;

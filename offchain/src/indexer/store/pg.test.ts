@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import { PgStore } from './pg.ts';
 import type { IndexedRow } from '../types.ts';
 
@@ -67,5 +68,23 @@ test('PgStore: a throwing row rolls back the whole batch + cursor (atomic)', { s
   await assert.rejects(s.commitBatch(badBatch, 'TOK_BAD'));
   assert.equal(await s.getCursor(), 'TOK_BASE'); // unchanged
   assert.equal((await s.listWorkspaces()).length, 1); // 0xw2 rolled back, only 0xw survives
+  await s.close();
+});
+
+// Migration regression: a DB created under the OLD cursor(tx_digest,event_seq) schema
+// must survive init() without crashing getCursor() ("page_token does not exist").
+// The obsolete {tx,seq} value is meaningless as an opaque token -> resync from genesis.
+test('PgStore: init() migrates an old cursor(tx_digest,event_seq) table', { skip: !URL ? 'DATABASE_URL not set' : false }, async () => {
+  const pool = new pg.Pool({ connectionString: URL });
+  await pool.query('DROP TABLE IF EXISTS cursor');
+  await pool.query('CREATE TABLE cursor (id INTEGER PRIMARY KEY CHECK (id = 0), tx_digest TEXT NOT NULL, event_seq TEXT NOT NULL)');
+  await pool.query("INSERT INTO cursor (id, tx_digest, event_seq) VALUES (0, 'OLD', '7')");
+  await pool.end();
+
+  const s = new PgStore(URL!);
+  await s.init(); // runs schema.sql incl. the ALTER migration
+  assert.equal(await s.getCursor(), null); // old row's page_token is NULL -> genesis resync
+  await s.commitBatch([], 'NEW_TOKEN'); // new write path works post-migration
+  assert.equal(await s.getCursor(), 'NEW_TOKEN');
   await s.close();
 });
