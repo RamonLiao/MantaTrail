@@ -15,6 +15,16 @@ Close the loop end-to-end **with a browser wallet**: from the backtest form → 
 4. Double-click on Run/Sign does not produce two txs (idempotency).
 5. Reload mid-flight resumes polling for a persisted pending digest.
 
+### 1.1 Gating spike (FIRST P2 task — sui-architect review F1)
+
+dapp-kit 1.1.1's `useSignAndExecuteTransaction` submits via `client.executeTransactionBlock` = **JSON-RPC Quorum Driver**. Protocol 124 marks JSON-RPC removal April 2026 / Quorum Driver disabled — **today (2026-06-20) is past that date**. The whole wallet-submit loop may not function on testnet. **(Speculative until measured.)**
+
+**Task 1 of P2 is a spike:** sign+submit one real testnet tx via the installed dapp-kit 1.1.1 path. If it succeeds, proceed. If execute is dead, take a fallback before building the rest:
+- (a) migrate the signing/exec path to `@mysten/dapp-kit-react` (gRPC, the official current path), or
+- (b) wallet `signTransaction` (sign only) + self-submit via gRPC `client.core.executeTransaction` (the off-chain stack already uses this `client.core` path — confirmed working 2026-06-15).
+
+No downstream P2 work proceeds until the exec transport is proven.
+
 ## 2. Scope decisions (locked with user, 2026-06-20)
 
 | Topic | Decision | Rationale |
@@ -38,14 +48,16 @@ BacktestResultCard(stats)              ▼
                               ② WalletSigner: dapp-kit useSignAndExecuteTransaction
                                  (wallet fills gas+sender, signs, submits)
                                             │
-                                            ▼  tx effects.created → new Artifact ID
-                              targeted-poll indexer GET /artifacts/:id until 200 or timeout
-                                            │
+                                            ▼  signAndExecute returns { digest, rawEffects(BCS) }
+                                               (NOT a parsed created[] — F2)
+                              targeted-poll indexer GET /artifacts/by-digest/:digest until 200 or timeout
+                                            │   → indexer already indexed ArtifactCreated w/ that digest
                                             ▼
                               DAG: highlight new node + "Focus new artifact" (viewport kept)
 ```
 
-- **No backend submit endpoint.** The wallet signs and submits via dapp-kit; the frontend reads tx effects.
+- **No backend submit endpoint.** The wallet signs and submits; the frontend gets back `{ digest, rawEffects }`.
+- **New artifact ID comes from the indexer, not from tx effects (F2).** dapp-kit returns `effects` as base64 BCS `rawEffects`, not a parsed `{created:[...]}`. Rather than BCS-decode client-side, poll the indexer **by tx digest** (it already indexes `ArtifactCreated` with the digest). This keeps the indexer as the single read source and dodges the deprecated JSON-RPC effects path. Requires a small new reader endpoint (§4).
 - **No Move changes** → P2 uses the existing `commit_backtest` PTB shape. Generic reviewer is acceptable (no Move dual-review override needed). The pre-sign validator IS auth/money-path core logic → red-team it (§6).
 
 ## 4. Backend changes (offchain TS only)
@@ -68,6 +80,10 @@ interface RunResponse {
 
 - `expectedTargets` is built from `PACKAGE_ID` server-side so the demo doesn't hardcode it in two places; the client treats it as a hint and ALSO enforces its own hardcoded allowlist (defense in depth — a compromised backend cannot widen the allowlist).
 - §8.3 stats gap is already closed: `stats` is in the current response from py-backtester; `<BacktestResultCard>` renders it directly. No new stats source needed.
+
+### 4.1 New indexer reader endpoint (F2)
+
+`GET /artifacts/by-digest/:digest` on the reader (`offchain/src/indexer/reader/routes.ts`): returns the artifact(s) created in that tx digest, or 404 until indexed. The indexer already stores `ArtifactCreated` with its source tx digest — this adds a lookup by that column (Store method `getArtifactsByDigest(digest)`), no new ingestion. This is the targeted-poll target that gives the frontend the new artifact ID without parsing tx effects. Backend-only change, no Move.
 
 ## 5. Frontend design
 
@@ -101,7 +117,7 @@ class WalletSigner implements SignerAdapter { /* dapp-kit useSignAndExecuteTrans
 3. No `SplitCoins`/`TransferObjects`/`MergeCoins` touching gas or sending coins to a non-self address → violation (this PTB only mints/edges/freezes; no coin movement expected).
 4. gas budget (if present) ≤ `ctx.gasCeilingMist`.
 5. object inputs match `ctx.expectedInputs` (dataset/strategy/memberCap).
-6. `ctx.expectedNetwork` === wallet's current network (read from dapp-kit) → else violation.
+6. `ctx.expectedNetwork` === wallet's current network → else violation. **Exact source (F3):** `useCurrentAccount().chains` (e.g. `['sui:testnet']`) cross-checked against the provider `defaultNetwork`. Pin this source so a chain mismatch can't silently pass.
 7. Derive `derivedSummary` from parsed commands; if it disagrees with `ctx.backendSummary`, add a violation (surfaced as red text, blocks signing).
 
 `ok === false` → render violations, disable the sign action.
@@ -110,7 +126,7 @@ class WalletSigner implements SignerAdapter { /* dapp-kit useSignAndExecuteTrans
 
 States: `idle → building → awaiting-signature → submitted → finalized → indexed → focused`, plus `error`/`timeout` per stage.
 
-- `idempotencyKey` (per Run click) guards against double-submit; the machine refuses a second `submit` while one is in flight.
+- `idempotencyKey` (per Run click) guards against double-submit; the machine refuses a second `submit` while one is in flight. **Limitation (F4, fail-loud):** `commit_backtest` mints a fresh Artifact every call — there is NO on-chain dedup. This guard is therefore **purely client-side**; a reload-then-resubmit race can still double-mint. Acceptable for the demo, but stated explicitly — do not claim on-chain idempotency.
 - On reaching `submitted`, persist `{ digest, idempotencyKey, expectedArtifactPoll }` to `localStorage`. On reload, if a persisted pending op exists, resume at the poll stage (P2 minimal recovery: continue polling; no rich resume UI).
 - UI shows three distinct stages — "awaiting signature" / "on-chain confirming" / "waiting for indexer" — never one undifferentiated spinner.
 - Each stage has a timeout with a retry affordance; a stage timeout surfaces loudly (Rule 12), does not silently hang.
@@ -123,8 +139,7 @@ States: `idle → building → awaiting-signature → submitted → finalized �
 
 ### 5.5 finalized → indexed → focus
 
-- Extract the created result Artifact ID from tx `effects.created` (filter to the `Artifact` type; do NOT assume positional order — lesson 2026-06-14).
-- Targeted-poll `GET /artifacts/:id` until 200 or timeout (do not refetch the whole graph repeatedly).
+- After `signAndExecute` resolves with the tx `digest`, **do not parse `rawEffects` client-side (F2).** Targeted-poll the new reader endpoint `GET /artifacts/by-digest/:digest` until 200 or timeout — the indexer returns the artifact(s) it indexed for that digest, giving the result Artifact ID. (do not refetch the whole graph repeatedly.)
 - On indexed: invalidate the workspace graph query, then **keep viewport**, highlight the new node, show a "Focus new artifact" button. No auto fit-view (it hides the change — §8.1#7).
 
 ## 6. Red-team (P2 core = auth/money path; vectors enumerated per dev-rules)
@@ -142,8 +157,8 @@ States: `idle → building → awaiting-signature → submitted → finalized �
 - **preSignValidate** (pure, the security core): accept the real `commit_backtest` PTB; reject — foreign Move target, an injected coin-transfer command, gas over ceiling, mismatched object inputs, wrong network, backend-summary mismatch. These encode WHY (each maps to a red-team vector), and must fail if the allowlist logic regresses.
 - **txLifecycle**: state transitions; double-submit blocked by idempotency; persisted-digest reload resumes at poll; stage timeout surfaces error not hang.
 - **BacktestForm free-form validation**: missing ID / wrong-kind / wrong-workspace blocked; valid seed passes.
-- **finalized→indexed**: created-Artifact extraction is type-filtered not positional; poll stops on 200; timeout path.
-- **Backend**: `/backtest/run` response includes `network`/`expectedTargets`/`summary`; `expectedTargets` derived from `PACKAGE_ID`.
+- **finalized→indexed**: poll `GET /artifacts/by-digest/:digest` resolves the new artifact ID once indexed; poll stops on 200; timeout path surfaces (no silent hang).
+- **Backend**: `/backtest/run` response includes `network`/`expectedTargets`/`summary`; `expectedTargets` derived from `PACKAGE_ID`. New reader route `GET /artifacts/by-digest/:digest` returns indexed artifact(s) for a digest, 404 until indexed; `getArtifactsByDigest` Store method covered on MemStore + live PG (gated).
 - **Monkey**: malformed `unsignedPtb` string → validator fails loud (not a crash); PTB with 0 commands; PTB with duplicate MoveCalls; reload with a corrupt persisted pending op.
 
 ## 8. Out of scope (later phases)
@@ -157,4 +172,14 @@ States: `idle → building → awaiting-signature → submitted → finalized �
 
 - Demo seed: `DATASET 0xf78316d264225dd85541fe44e31d00faf905bd79090dd1c936eb31c8d33fa193` (kind 0), `STRATEGY 0x7611151bf7c5bf874505442c6720d3690c6fc66b7829416e257ed71e2398956b` (kind 1). Result of that run: `0xcd5c…5b9e`.
 - DAG lives in workspace `0xd4cf36…` (RootRedirect currently lands on `r4-test-ws` with 0 nodes — P2/P3 may add a workspace switcher; not in P2 scope unless trivial).
-- Indexer reader routes confirmed: `GET /artifacts/:id` (404 when missing), `GET /workspaces/:id/graph`.
+- Indexer reader routes confirmed: `GET /artifacts/:id` (404 when missing), `GET /workspaces/:id/graph`. P2 adds `GET /artifacts/by-digest/:digest`.
+- Installed SDKs (verified 2026-06-20): `@mysten/dapp-kit` **1.1.1** (JSON-RPC, `dapp-kit-react` NOT installed), `@mysten/sui` **2.19.0**. `artifacts` table already has `tx_digest TEXT NOT NULL` (schema.sql:32) — by-digest lookup is `WHERE tx_digest=$1` (consider adding `artifacts_digest` index; demo-scale optional).
+
+## 10. sui-architect review applied (2026-06-20)
+
+Folded findings F1–F4 from the Protocol-124 architecture review:
+- **F1 (Critical)** → §1.1 gating spike + gRPC fallbacks. JSON-RPC exec path may be dead post-April-2026.
+- **F2 (High)** → §3/§4.1/§5.5 switched new-artifact-ID discovery from `effects.created` (not returned parsed) to indexer `by-digest` poll.
+- **F3 (Medium)** → §5.2#6 pinned network source (`useCurrentAccount().chains`).
+- **F4 (Note)** → §5.3 on-chain non-idempotency stated explicitly.
+- Confirmed correct: `Transaction.from` v2 usage, non-custodial toJSON + client-side independent validation (never blind-sign).
