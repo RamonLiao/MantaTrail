@@ -10,6 +10,7 @@ export interface Store {
   getWorkspace(id: string): Promise<(WorkspaceRow & { members: string[] }) | null>;
   getGraph(workspaceId: string): Promise<{ nodes: ArtifactRow[]; edges: EdgeRow[] }>;
   getArtifact(id: string): Promise<ArtifactRow | null>;
+  getArtifactsByDigest(digest: string): Promise<ArtifactRow[]>;
   listListings(): Promise<ListingRow[]>;
   getSubscriptions(listingId: string): Promise<SubscriptionRow[]>;
   close(): Promise<void>;

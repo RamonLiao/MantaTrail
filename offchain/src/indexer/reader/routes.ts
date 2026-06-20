@@ -22,6 +22,12 @@ export function registerIndexerRoutes(app: FastifyInstance, store: Store): void 
     return a;
   });
 
+  app.get<{ Params: { digest: string } }>('/artifacts/by-digest/:digest', async (req, reply) => {
+    const arts = await store.getArtifactsByDigest(req.params.digest);
+    if (arts.length === 0) return reply.code(404).send({ error: 'not indexed' });
+    return { artifacts: arts };
+  });
+
   app.get('/listings', async () => ({ listings: await store.listListings() }));
 
   app.get<{ Params: { id: string } }>('/listings/:id/subscriptions', async (req) => {

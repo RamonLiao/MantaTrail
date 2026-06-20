@@ -71,6 +71,24 @@ test('PgStore: a throwing row rolls back the whole batch + cursor (atomic)', { s
   await s.close();
 });
 
+test('PgStore: getArtifactsByDigest returns artifacts for digest, empty for unknown', { skip: !URL ? 'DATABASE_URL not set' : false }, async () => {
+  const s = new PgStore(URL!);
+  await s.init();
+  await s.truncateAll();
+  await s.commitBatch(
+    [
+      { kind: 'artifact', artifactId: '0xb1', workspaceId: '0xw', artifactKind: 0, walrusBlobIdHex: 'aa', contentHashHex: 'bb', creator: '0xo', createdAtMs: '1', encrypted: false, txDigest: 'DIGX', eventSeq: '0' },
+      { kind: 'artifact', artifactId: '0xb2', workspaceId: '0xw', artifactKind: 2, walrusBlobIdHex: 'cc', contentHashHex: 'dd', creator: '0xo', createdAtMs: '2', encrypted: false, txDigest: 'DIGY', eventSeq: '0' },
+    ],
+    'TOK_DIG',
+  );
+  const got = await s.getArtifactsByDigest('DIGX');
+  assert.equal(got.length, 1);
+  assert.equal(got[0]!.artifactId, '0xb1');
+  assert.deepEqual(await s.getArtifactsByDigest('NOPE'), []);
+  await s.close();
+});
+
 // Migration regression: a DB created under the OLD cursor(tx_digest,event_seq) schema
 // must survive init() without crashing getCursor() ("page_token does not exist").
 // The obsolete {tx,seq} value is meaningless as an opaque token -> resync from genesis.

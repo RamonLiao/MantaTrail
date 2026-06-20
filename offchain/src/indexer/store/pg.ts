@@ -6,6 +6,10 @@ import type { Store } from './types.ts';
 
 const SCHEMA_PATH = fileURLToPath(new URL('./schema.sql', import.meta.url));
 
+function rowToArtifact(x: Record<string, unknown>): ArtifactRow {
+  return { artifactId: x.artifact_id as string, workspaceId: x.workspace_id as string, kind: x.kind as number, walrusBlobIdHex: x.walrus_blob_id as string, contentHashHex: x.content_hash as string, creator: x.creator as string, createdAtMs: x.created_at_ms as string, encrypted: x.encrypted as boolean };
+}
+
 export class PgStore implements Store {
   private readonly pool: pg.Pool;
   constructor(connectionString: string) {
@@ -121,14 +125,23 @@ export class PgStore implements Store {
     const a = await this.pool.query('SELECT * FROM artifacts WHERE workspace_id = $1', [workspaceId]);
     const e = await this.pool.query('SELECT * FROM lineage_edges WHERE workspace_id = $1', [workspaceId]);
     return {
-      nodes: a.rows.map((x) => ({ artifactId: x.artifact_id, workspaceId: x.workspace_id, kind: x.kind, walrusBlobIdHex: x.walrus_blob_id, contentHashHex: x.content_hash, creator: x.creator, createdAtMs: x.created_at_ms, encrypted: x.encrypted })),
+      nodes: a.rows.map(rowToArtifact),
       edges: e.rows.map((x) => ({ edgeId: x.edge_id, workspaceId: x.workspace_id, fromArtifact: x.from_artifact, toArtifact: x.to_artifact, transformKind: x.transform_kind, createdAtMs: x.created_at_ms })),
     };
   }
   async getArtifact(id: string): Promise<ArtifactRow | null> {
     const r = await this.pool.query('SELECT * FROM artifacts WHERE artifact_id = $1', [id]);
     const x = r.rows[0];
-    return x ? { artifactId: x.artifact_id, workspaceId: x.workspace_id, kind: x.kind, walrusBlobIdHex: x.walrus_blob_id, contentHashHex: x.content_hash, creator: x.creator, createdAtMs: x.created_at_ms, encrypted: x.encrypted } : null;
+    return x ? rowToArtifact(x) : null;
+  }
+  async getArtifactsByDigest(digest: string): Promise<ArtifactRow[]> {
+    const { rows } = await this.pool.query(
+      `SELECT artifact_id, workspace_id, kind, walrus_blob_id, content_hash,
+              creator, created_at_ms, encrypted
+         FROM artifacts WHERE tx_digest = $1`,
+      [digest],
+    );
+    return rows.map(rowToArtifact);
   }
   async listListings(): Promise<ListingRow[]> {
     const r = await this.pool.query('SELECT * FROM listings');

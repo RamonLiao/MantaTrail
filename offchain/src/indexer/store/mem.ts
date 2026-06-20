@@ -6,13 +6,14 @@ interface State {
   workspaces: Map<string, WorkspaceRow>;
   members: Map<string, boolean>; // key: `${ws}|${member}` -> latest added
   artifacts: Map<string, ArtifactRow>;
+  artifactDigests: Map<string, string[]>; // txDigest -> artifactId[]
   edges: Map<string, EdgeRow>;
   listings: Map<string, ListingRow>;
   subs: Map<string, SubscriptionRow>; // key: `${tx}|${seq}`
 }
 
 function emptyState(): State {
-  return { cursor: null, workspaces: new Map(), members: new Map(), artifacts: new Map(), edges: new Map(), listings: new Map(), subs: new Map() };
+  return { cursor: null, workspaces: new Map(), members: new Map(), artifacts: new Map(), artifactDigests: new Map(), edges: new Map(), listings: new Map(), subs: new Map() };
 }
 function clone(s: State): State {
   return {
@@ -20,6 +21,7 @@ function clone(s: State): State {
     workspaces: new Map(s.workspaces),
     members: new Map(s.members),
     artifacts: new Map(s.artifacts),
+    artifactDigests: new Map([...s.artifactDigests].map(([k, v]) => [k, [...v]])),
     edges: new Map(s.edges),
     listings: new Map(s.listings),
     subs: new Map(s.subs),
@@ -62,6 +64,11 @@ export class MemStore implements Store {
           createdAtMs: r.createdAtMs,
           encrypted: r.encrypted,
         });
+        {
+          const ids = st.artifactDigests.get(r.txDigest) ?? [];
+          if (!ids.includes(r.artifactId)) ids.push(r.artifactId);
+          st.artifactDigests.set(r.txDigest, ids);
+        }
         break;
       case 'lineage_edge':
         st.edges.set(r.edgeId, { edgeId: r.edgeId, workspaceId: r.workspaceId, fromArtifact: r.fromArtifact, toArtifact: r.toArtifact, transformKind: r.transformKind, createdAtMs: r.createdAtMs });
@@ -99,6 +106,10 @@ export class MemStore implements Store {
   }
   async getArtifact(id: string): Promise<ArtifactRow | null> {
     return this.state.artifacts.get(id) ?? null;
+  }
+  async getArtifactsByDigest(digest: string): Promise<ArtifactRow[]> {
+    const ids = this.state.artifactDigests.get(digest) ?? [];
+    return ids.map((id) => this.state.artifacts.get(id)!).filter(Boolean);
   }
   async listListings(): Promise<ListingRow[]> {
     return [...this.state.listings.values()];

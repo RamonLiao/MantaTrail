@@ -47,6 +47,25 @@ test('current membership = latest added per (workspace, member)', async () => {
   assert.deepEqual(ws?.members, []); // removed
 });
 
+test('getArtifactsByDigest returns artifacts created in that tx digest', async () => {
+  const s = new MemStore();
+  await s.commitBatch(
+    [
+      { kind: 'artifact', artifactId: '0xa1', workspaceId: '0xw', artifactKind: 2,
+        walrusBlobIdHex: 'aa', contentHashHex: 'bb', creator: '0xc', createdAtMs: '1',
+        encrypted: false, txDigest: 'DIG1', eventSeq: '0' },
+      { kind: 'artifact', artifactId: '0xa2', workspaceId: '0xw', artifactKind: 0,
+        walrusBlobIdHex: 'cc', contentHashHex: 'dd', creator: '0xc', createdAtMs: '1',
+        encrypted: false, txDigest: 'DIG2', eventSeq: '0' },
+    ],
+    'cur1',
+  );
+  const got = await s.getArtifactsByDigest('DIG1');
+  assert.equal(got.length, 1);
+  assert.equal(got[0]!.artifactId, '0xa1');
+  assert.deepEqual(await s.getArtifactsByDigest('NOPE'), []);
+});
+
 test('atomic: a throwing row aborts the whole batch, cursor unchanged', async () => {
   const s = new MemStore();
   await s.commitBatch(sampleBatch(), 'TOK_4');

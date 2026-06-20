@@ -38,6 +38,19 @@ test('GET /artifacts/:id 404 when missing', async () => {
   await app.close();
 });
 
+test('GET /artifacts/by-digest/:digest 200 with artifacts, 404 when none', async () => {
+  const s = await seeded(); // DIG1 not in seeded data, use T1 which has 2 artifacts
+  const app = Fastify();
+  registerIndexerRoutes(app, s);
+  const ok = await app.inject({ method: 'GET', url: '/artifacts/by-digest/T1' });
+  assert.equal(ok.statusCode, 200);
+  const body = ok.json() as { artifacts: { artifactId: string }[] };
+  assert.equal(body.artifacts.length, 2);
+  const miss = await app.inject({ method: 'GET', url: '/artifacts/by-digest/NOPE' });
+  assert.equal(miss.statusCode, 404);
+  await app.close();
+});
+
 test('GET /health reports cursor', async () => {
   const app = Fastify();
   registerIndexerRoutes(app, await seeded());

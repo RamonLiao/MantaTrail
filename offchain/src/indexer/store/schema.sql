@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
   event_seq      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS artifacts_ws ON artifacts (workspace_id);
+CREATE INDEX IF NOT EXISTS artifacts_digest ON artifacts (tx_digest);
 CREATE TABLE IF NOT EXISTS lineage_edges (
   edge_id        TEXT PRIMARY KEY,
   workspace_id   TEXT NOT NULL,
