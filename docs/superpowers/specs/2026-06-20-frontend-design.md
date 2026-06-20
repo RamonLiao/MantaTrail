@@ -181,3 +181,58 @@ Slower (×1.3) & softer than in-app. **4 sections** (max ~35–45s dwell; the Ap
 
 ## 7. Out of scope / deferred
 Agent backend (panel stays mock). Proof Trail Scrubber full replay engine (MVP = 3–4 discrete checkpoints). Seal decrypt flow gated on Seal-in-MVP decision. All cut maximalist motion → [backlog](2026-06-20-frontend-ui-backlog.md).
+
+---
+
+## 8. Revision — post-review (2026-06-20, codex engineering + taste-skill aesthetic)
+
+> Folds in two reviews. **Reprioritizes**: the demo's make-or-break is the verifiable closed loop, NOT the visuals. Contracts/fixtures/tx-loop/gas come first.
+
+### 8.1 Accepted P0 corrections (override §2/§6 where they conflict)
+1. **Kill the `verified` boolean.** It is not in the data shape. Split into three orthogonal states surfaced separately:
+   - `onChainStatus` — artifact object exists on chain (from indexer; label "indexed on-chain").
+   - `blobFetchStatus` — Walrus blob fetched OK (idle/fetching/ok/timeout/error).
+   - `integrityStatus` — `sha256(fetched bytes) === indexed contentHash` (unknown/match/mismatch).
+   `<VerifyBadge>`/`<VerifierEye>` must state which one they mean; no single green check standing for "verified".
+2. **"tamper-evident", not "tamper-proof".** Verifier's Eye states its proof scope: "bytes fetched match the on-chain commitment indexed at checkpoint X" — not content truth / strategy correctness / gateway availability. Expected hash labeled **"indexed on-chain hash"** + Sui object explorer link. (Matches threat-model R5 trust-on-first-use.)
+3. **Hash byte contract + golden fixture (P0).** Backend documents: algorithm (sha256), exact input bytes, encoding, any canonicalization/prefix. Ship ONE golden vector {blob bytes, expected digest, indexed fixture} used by backend test + browser test. Browser hashing in a **Web Worker** (streaming, transferable), never main thread; show bytes-processed.
+4. **Unsigned PTB contract + SignerAdapter (P0).** `POST /backtest/run` (and any tx endpoint) returns a fixed schema: `{ txBytesBase64, sender, network, expiryEpoch, summary }`. Frontend `SignerAdapter` with `WalletSigner` | `ZkLoginSigner`. **Pre-sign validation (red-team): verify network, sender, Move package/module/function target, payment ceiling, expected object inputs; show a human tx summary. Never blind-sign backend bytes.**
+5. **zkLogin session + gas (P0).** ZkLoginSigner owns ephemeral key / JWT / salt / proof / maxEpoch + restore/expiry/refresh/logout; ephemeral private key NOT in plain localStorage. Salt/prover source documented with timeout+retry+fallback-to-wallet. **Gas: sponsored transaction or demo faucet onboarding** (new Google users have no SUI). Decide before impl.
+6. **Transaction lifecycle state machine.** `building → awaiting-signature → submitted → finalized → indexed`, each with timeout/retry; idempotency key so double-click ≠ double tx; persist pending op by digest so reload recovers. UI shows distinct "awaiting signature / on-chain confirming / waiting for indexer" stages, not one spinner.
+7. **finalized → indexed → focus.** After finality, targeted-poll `/graph` by the new artifact ID until indexed or timeout. Only then play `swim-in`; keep viewport, highlight + "Focus new artifact" (no full refresh+fit that hides the change).
+8. **Demo seed data (P0).** Preloaded demo workspace + deterministic sample dataset/strategy artifacts so empty-state CTA can actually run a backtest. Preflight health panel (auth provider / prover / RPC / indexer / aggregator / backend) run before pitch.
+9. **Deterministic tamper demo.** A clearly-labeled `DEMO FIXTURE` corrupted-bytes path (you can't really mutate a Walrus blob); visually isolated from real data; reproducible every run.
+
+### 8.2 Missing-endpoint reality check
+Backend currently has **no** create-tx endpoints for subscribe / list-for-sale / workspace-member changes. Until they exist:
+- `[Subscribe]`, `[List for sale]`, Settings→members → render as **disabled / "coming soon"**, not clickable dead ends. Marketplace/Settings demote to read-only views (list/subscriptions display only).
+
+### 8.3 Data contract gaps to close before planning
+- **kind / transformKind enums**: versioned mapping table (kind 0=dataset,1=strategy,2=result … confirm against `artifact.move`) + `unknown` fallback (color, icon, label). No assuming only 3 kinds.
+- `/artifacts/:id` carries no workspace → after fetch, assert `workspaceId` matches route; mismatch → 404/redirect.
+- "most recent workspace": define sort field (WorkspaceRow has `createdAtMs`); zero-workspace → onboarding, not API order.
+- Backtest **stats source**: `POST /backtest/run` returns an unsigned PTB, NOT sharpe/return. Define where stats come from (py-backtester response? result blob?) and when available, else `<BacktestResultCard>` can't render them.
+- u64 strings: keep as string/bigint; convert to Number only in safe range; `createdAtMs` timezone defined.
+- Edge direction `fromArtifact→toArtifact` = parent→child: confirm in API contract + fixture (drives animation direction).
+
+### 8.4 Aesthetic adjustments (taste-skill, accepted)
+- **Fonts**: drop Inter. UI = **Geist** (or Satoshi); data/mono = **Geist Mono** (or JetBrains Mono). Self-host or define fallback (avoid FOIT on flaky venue net).
+- **Glow**: prefer **inner border (`border-white/8`) + tinted inset/diffusion shadow** over outer neon; outer glow only for L2 verify events. Keep bioluminescent cyan/purple brand (user-chosen — overrides taste-skill's anti-glow default), but desaturate where it touches data surfaces.
+- **No fake data** in mock Agents / placeholders: organic names + messy numbers; mark agent activity "simulated", no factual verbs ("created/reviewed") unqualified.
+- **Engineering hygiene**: hero uses `min-h-[100dvh]` not `h-screen`; animate only `transform`/`opacity`; perpetual/infinite motion isolated in memoized `'use client'` leaf components; framer-motion `useMotionValue` for parallax (never `useState` per-frame).
+- **Component state tokens (P0 a11y)**: define full matrix (default/hover/active/focus/disabled/loading/error) for button/input/select/menu/table-row as semantic aliases over primitives (`--color-cyan-400 → --color-focus-ring`). Don't rely on color alone; verified/tampered carry text labels. WCAG ≥4.5:1 verified per background (especially 11–12px).
+- **Responsive**: ≥3 breakpoints; <768px single-column (`w-full px-4`); SideNav collapse, drawer width, table overflow, TopBar compaction rules. Coarse-pointer hit targets ≥44px or declare desktop-only demo.
+- **reduced-motion**: keep instant state TEXT + step progression; remove only displacement/scale/photon (motion carries verify state — don't lose it).
+
+### 8.5 Revised build priority (supersedes §6)
+1. **Contracts & fixtures**: kind/transform enums, unsigned-PTB schema, hash byte contract + golden vector, tx-event→artifact-ID mapping. (+ design tokens — cheap, unblocks all UI.)
+2. **Wallet-path closed loop**: backtest form → build PTB → WalletSigner sign (pre-sign validation) → finalized → targeted-poll indexed → DAG node appears.
+3. **zkLogin + gas + session recovery** (sponsored/faucet), reload recovery by digest.
+4. **finalized→indexed→DAG-focus** state machine + lifecycle UX (staged status, timeout/retry, idempotency).
+5. **Verifier's Eye**: real Walrus fetch (CORS/size cap) + Web Worker hash + 3-state evidence strip.
+6. **Preflight health panel, timeouts, reload recovery, deterministic tamper fixture.**
+7. **Last**: edge photon, landing cinematic, Marketplace (read-only), Agents (mock).
+
+### 8.6 Surfaced conflicts (Rule 7 — picked, not blended)
+- taste-skill bans cyan/purple glow + Inter + oversized H1 + gradient text. **User explicitly chose bioluminescent brand + Cetus-grade hero** → user instruction wins; keep brand + landing hero, adopt only compatible hardening (inner-border glow, Geist font, glow-as-scarce). Flagged, not silently blended.
+- §6 put visual language first; §8.5 (codex) puts contracts/tx-loop first → **§8.5 wins** (demo dies on the loop, not the polish). §6 retained only for the token-setup substep.
