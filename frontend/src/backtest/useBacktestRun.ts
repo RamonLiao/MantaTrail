@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { buildAllowlist } from '../signing/validate';
-import { createTxMachine, transition, persist, loadPending, type TxState } from '../signing/txLifecycle';
+import { createTxMachine, transition, persist, loadPending, clearPending, canStartRun, type TxState } from '../signing/txLifecycle';
 import { useWalletSigner } from '../signing/useWalletSigner';
 import { pollIndexedArtifact } from '../signing/pollIndexed';
 import { runBacktest as apiRunBacktest, getArtifactsByDigest } from '../api/indexer';
@@ -10,7 +10,7 @@ export interface LoopDeps {
   runBacktest: (b: { datasetId: string; strategyId: string; params: Record<string, unknown> }) => Promise<any>;
   signAndExecute: (unsignedPtb: string, ctx: any) => Promise<{ digest: string }>;
   pollIndexed: (digest: string) => Promise<string>;
-  onStage: (stage: string) => void;
+  onState: (s: TxState) => void;
   packageId: string;
   workspaceId: string;
   memberCapId: string;
@@ -21,7 +21,7 @@ export async function runClosedLoop(
   params: { datasetId: string; strategyId: string; params: Record<string, unknown> },
 ): Promise<{ artifactId: string; digest: string }> {
   let s = createTxMachine(`${params.datasetId}:${params.strategyId}:${Object.values(params.params).join(',')}`);
-  const advance = (ev: any) => { s = transition(s, ev); deps.onStage(s.stage); };
+  const advance = (ev: any) => { s = transition(s, ev); deps.onState(s); };
 
   advance({ type: 'build' });
   const res = await deps.runBacktest(params);
@@ -53,6 +53,7 @@ const MEMBER_CAP_ID = import.meta.env.VITE_MEMBER_CAP_ID ?? '';
 export function useBacktestRun() {
   const signer = useWalletSigner();
   const [state, setState] = useState<TxState>(() => createTxMachine(''));
+  const lastParamsRef = useRef<RunParams | null>(null);
 
   useEffect(() => {
     const pending = loadPending();
@@ -65,13 +66,24 @@ export function useBacktestRun() {
         timeoutMs: 120_000,
       }).then((artifactId) => {
         setState((s) => transition(s, { type: 'indexed', artifactId }));
+        clearPending();
       }).catch((err) => {
-        setState((s) => transition(s, { type: 'error', error: String(err) }));
+        const msg = String(err);
+        setState((s) =>
+          /timeout/i.test(msg)
+            ? transition(s, { type: 'timeout', error: msg })
+            : transition(s, { type: 'error', error: msg }),
+        );
       });
     }
   }, []);
 
   async function run(params: RunParams) {
+    // Double-mint re-entrancy guard: ignore the call unless we're at a
+    // terminal/idle stage. A second click mid-flight would otherwise run a
+    // second full loop → second mint (no on-chain dedup).
+    if (!canStartRun(state.stage)) return;
+    lastParamsRef.current = params;
     setState(createTxMachine(`${params.datasetId}:${params.strategyId}`));
     try {
       await runClosedLoop(
@@ -84,17 +96,23 @@ export function useBacktestRun() {
               intervalMs: 3000,
               timeoutMs: 120_000,
             }),
-          onStage: (stage) => setState((s) => ({ ...s, stage: stage as any })),
+          onState: setState,
           packageId: PKG_ID,
           workspaceId: WS_ID,
           memberCapId: MEMBER_CAP_ID,
         },
         params,
       );
+      clearPending();
     } catch (err) {
-      setState((s) => transition(s, { type: 'error', error: String(err) }));
+      const msg = String(err);
+      setState((s) =>
+        /timeout/i.test(msg)
+          ? transition(s, { type: 'timeout', error: msg })
+          : transition(s, { type: 'error', error: msg }),
+      );
     }
   }
 
-  return { state, run };
+  return { state, run, lastParams: lastParamsRef.current };
 }

@@ -16,6 +16,15 @@ export function createTxMachine(idempotencyKey: string): TxState {
   return { stage: 'idle', idempotencyKey };
 }
 
+// Double-mint re-entrancy guard: a fresh closed-loop run may ONLY start from a
+// terminal/idle stage. Returning false for any in-flight stage is the sole
+// protection against a second signAndExecute → second commit_backtest mint
+// (the on-chain side has no dedup). See useBacktestRun.run.
+export function canStartRun(stage: TxStage): boolean {
+  return stage === 'idle' || stage === 'indexed' || stage === 'focused'
+    || stage === 'error' || stage === 'timeout';
+}
+
 export function transition(s: TxState, ev: TxEvent): TxState {
   if (ev.type === 'error') return { ...s, stage: 'error', error: ev.error };
   if (ev.type === 'timeout') return { ...s, stage: 'timeout', error: ev.error };

@@ -34,7 +34,7 @@ function StageStrip({ stage, error }: { stage: string; error?: string }) {
 export function LineagePage() {
   const wsId = useParams().wsId as string;
   const { data, isLoading, isError } = useGraph(wsId);
-  const { state, run } = useBacktestRun();
+  const { state, run, lastParams } = useBacktestRun();
   const queryClient = useQueryClient();
   const rfRef = useRef<ReactFlowInstance | null>(null);
   const prevStageRef = useRef('');
@@ -72,6 +72,16 @@ export function LineagePage() {
         {/* Sidebar */}
         <aside className="w-72 flex-shrink-0 border-r border-border bg-surface flex flex-col overflow-y-auto">
           <BacktestForm onRun={run} />
+          {(state.stage === 'error' || state.stage === 'timeout') && lastParams && (
+            <div className="px-4 pb-4">
+              <button
+                onClick={() => run(lastParams)}
+                className="w-full h-9 rounded px-4 text-sm font-medium bg-cyan-700 text-white hover:bg-cyan-600"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {highlightedId && (
             <div className="px-4 pb-4">
               <button
