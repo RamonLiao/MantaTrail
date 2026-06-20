@@ -69,13 +69,9 @@ export function preSignValidate(unsignedPtb: string, ctx: ValidationCtx): Valida
       if (cmd.MoveCall.function === 'mint') mints++;
       else if (cmd.MoveCall.function === 'add_edge') edges++;
       else if (cmd.MoveCall.function === 'public_freeze_object') freezes++;
-    } else if (
-      cmd.$kind === 'SplitCoins' ||
-      cmd.$kind === 'TransferObjects' ||
-      cmd.$kind === 'MergeCoins'
-    ) {
-      // commit_backtest never moves coins; any coin command is a wallet-drain vector
-      violations.push(`unexpected coin command: ${cmd.$kind}`);
+    } else {
+      // commit_backtest is composed entirely of MoveCall commands; deny everything else
+      violations.push(`non-MoveCall command not allowed: ${cmd.$kind}`);
     }
   }
 

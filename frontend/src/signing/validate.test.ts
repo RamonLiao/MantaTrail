@@ -60,7 +60,18 @@ it('REJECTS an injected coin transfer (wallet-drain vector)', async () => {
   });
   const r = preSignValidate(bad, baseCtx());
   expect(r.ok).toBe(false);
-  expect(r.violations.join()).toMatch(/coin|transfer|split/i);
+  expect(r.violations.join()).toMatch(/non-MoveCall command not allowed|SplitCoins|TransferObjects/i);
+});
+
+// Deny-by-default: any non-MoveCall command (e.g. MakeMoveVec) must be rejected
+it('REJECTS a non-MoveCall command (deny-by-default hardening)', async () => {
+  const bad = await ptb((tx) => {
+    tx.moveCall({ target: `${PKG}::artifact::mint`, arguments: [] });
+    tx.makeMoveVec({ elements: [] });
+  });
+  const r = preSignValidate(bad, baseCtx());
+  expect(r.ok).toBe(false);
+  expect(r.violations.join()).toMatch(/non-MoveCall command not allowed/i);
 });
 
 // Red-team vector 3: wrong network — mainnet wallet, testnet expected
