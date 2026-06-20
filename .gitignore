@@ -25,3 +25,5 @@ move/**/build/
 *.egg-info/
 frontend/node_modules/
 frontend/dist/
+frontend/.playwright-mcp/
+*.png
