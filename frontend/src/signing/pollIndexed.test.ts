@@ -1,0 +1,22 @@
+import { it, expect, vi } from 'vitest';
+import { pollIndexedArtifact } from './pollIndexed';
+
+const noSleep = async () => {};
+
+it('resolves the new artifactId once the indexer returns it', async () => {
+  const fetchByDigest = vi.fn()
+    .mockResolvedValueOnce({ artifacts: [] })           // not indexed yet
+    .mockResolvedValueOnce({ artifacts: [{ artifactId: '0xNEW' }] });
+  const id = await pollIndexedArtifact('0xD', { fetchByDigest, intervalMs: 1, timeoutMs: 1000, sleep: noSleep });
+  expect(id).toBe('0xNEW');
+  expect(fetchByDigest).toHaveBeenCalledTimes(2);
+});
+
+it('throws loudly on timeout (no silent hang)', async () => {
+  const fetchByDigest = vi.fn().mockResolvedValue({ artifacts: [] });
+  await expect(
+    pollIndexedArtifact('0xD', { fetchByDigest, intervalMs: 1, timeoutMs: 5, sleep: noSleep, now: makeClock() }),
+  ).rejects.toThrow(/timeout/i);
+});
+
+function makeClock() { let t = 0; return () => (t += 3); } // advances past timeoutMs
