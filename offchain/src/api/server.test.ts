@@ -31,6 +31,31 @@ test('POST /backtest/run 400 on missing datasetId', async () => {
   await app.close();
 });
 
+test('POST /backtest/run includes network, expectedTargets, summary', async () => {
+  const app = buildServer({
+    packageId: '0xPKG',
+    runPipeline: async () => ({
+      unsignedPtb: '{}', resultBlobId: 'b', resultContentHash: 'h',
+      stats: { sharpe: 1, totalReturn: 0, maxDd: 0, nTrades: 0 } as any,
+    }),
+  });
+  const res = await app.inject({
+    method: 'POST', url: '/backtest/run',
+    payload: { datasetId: '0xd', strategyId: '0xs' },
+  });
+  assert.equal(res.statusCode, 200);
+  const b = res.json();
+  assert.equal(b.network, 'testnet');
+  assert.deepEqual(b.expectedTargets, [
+    '0xPKG::artifact::mint',
+    '0xPKG::lineage::add_edge',
+    '0x2::transfer::public_freeze_object',
+  ]);
+  assert.equal(typeof b.summary, 'string');
+  assert.equal(b.unsignedPtb, '{}'); // existing fields preserved
+  await app.close();
+});
+
 test('POST /backtest/run 422 when pipeline raises tamper', async () => {
   const app = buildServer({
     runPipeline: async () => { throw new Error('backtester 422: dataset hash mismatch'); },

@@ -33,7 +33,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         params: body.params ?? {},
         seed: body.seed ?? 0,
       });
-      return reply.code(200).send(result);
+      const pkg = deps.packageId ?? process.env.PACKAGE_ID ?? '';
+      return reply.code(200).send({
+        ...result,
+        network: 'testnet' as const,
+        expectedTargets: [
+          `${pkg}::artifact::mint`,
+          `${pkg}::lineage::add_edge`,
+          '0x2::transfer::public_freeze_object',
+        ],
+        summary: `Commit backtest result (sharpe ${result.stats.sharpe}) — mints 1 result artifact + 2 lineage edges, all frozen.`,
+      });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       // Map the tamper gate and upstream failures to loud HTTP codes.
