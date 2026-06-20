@@ -33,6 +33,8 @@ export function transition(s: TxState, ev: TxEvent): TxState {
       return s.stage === 'finalized' ? { ...s, stage: 'indexed', artifactId: ev.artifactId } : s;
     case 'focus':
       return s.stage === 'indexed' ? { ...s, stage: 'focused' } : s;
+    default:
+      return s;
   }
 }
 

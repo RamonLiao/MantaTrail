@@ -26,6 +26,34 @@ it('a stage timeout surfaces error loudly, not a silent hang', () => {
   expect(s.error).toMatch(/timed out/);
 });
 
+it('double-submit returns the SAME reference (stronger identity guarantee)', () => {
+  let s = transition(transition(createTxMachine('k1'), { type: 'build' }), { type: 'request-signature' });
+  s = transition(s, { type: 'submitted', digest: '0xD' });
+  const again = transition(s, { type: 'request-signature' }); // double-click on submitted state
+  expect(again).toBe(s); // referential identity — not a reset/clone
+});
+
+it('persist with no digest writes nothing to localStorage', () => {
+  const setItem = vi.fn();
+  vi.stubGlobal('localStorage', {
+    getItem: vi.fn().mockReturnValue(null),
+    setItem,
+    removeItem: vi.fn(),
+  });
+  const s = transition(createTxMachine('k1'), { type: 'build' }); // building, no digest
+  persist(s);
+  expect(setItem).not.toHaveBeenCalled();
+});
+
+it('loadPending on corrupt JSON returns null (no throw)', () => {
+  vi.stubGlobal('localStorage', {
+    getItem: vi.fn().mockReturnValue('{bad json'),
+    setItem: vi.fn(),
+    removeItem: vi.fn(),
+  });
+  expect(loadPending()).toBeNull();
+});
+
 it('persist + loadPending round-trips a submitted op by digest', () => {
   const store: Record<string, string> = {};
   vi.stubGlobal('localStorage', {
