@@ -31,7 +31,6 @@ export function LineageCanvas({ graph, highlightedId, onReady }: Props) {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        fitView
         onInit={onReady}
         proOptions={{ hideAttribution: true }}
       >

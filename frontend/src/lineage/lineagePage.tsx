@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ReactFlowInstance } from '@xyflow/react';
@@ -40,12 +40,14 @@ export function LineagePage() {
   const prevStageRef = useRef('');
 
   // Invalidate graph query exactly once when we reach 'indexed'
-  if (state.stage === 'indexed' && prevStageRef.current !== 'indexed') {
-    prevStageRef.current = 'indexed';
-    queryClient.invalidateQueries({ queryKey: ['graph', wsId] });
-  } else if (state.stage !== 'indexed') {
-    prevStageRef.current = state.stage;
-  }
+  useEffect(() => {
+    if (state.stage === 'indexed' && prevStageRef.current !== 'indexed') {
+      prevStageRef.current = 'indexed';
+      queryClient.invalidateQueries({ queryKey: ['graph', wsId] });
+    } else if (state.stage !== 'indexed') {
+      prevStageRef.current = state.stage;
+    }
+  }, [state.stage, queryClient, wsId]);
 
   const highlightedId =
     state.stage === 'indexed' || state.stage === 'focused' ? state.artifactId : undefined;
