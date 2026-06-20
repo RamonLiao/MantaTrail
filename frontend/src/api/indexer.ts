@@ -6,5 +6,7 @@ export const getWorkspaces = async () =>
   (await fetchJson<{ workspaces: WorkspaceRow[] }>('/workspaces')).workspaces;
 export const getGraph = (wsId: string) =>
   fetchJson<Graph>(`/workspaces/${wsId}/graph`);
+export const getArtifact = (id: string) =>
+  fetchJson<ArtifactRow>(`/artifacts/${id}`);
 export const getArtifactsByDigest = (digest: string) =>
   fetchJson<{ artifacts: ArtifactRow[] }>(`/artifacts/by-digest/${digest}`);
