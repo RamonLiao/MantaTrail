@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ReactFlowInstance } from '@xyflow/react';
@@ -6,6 +6,9 @@ import { useGraph } from '../api/queries';
 import { LineageCanvas } from './LineageCanvas';
 import { BacktestForm } from '../backtest/BacktestForm';
 import { useBacktestRun } from '../backtest/useBacktestRun';
+import { NodeInspector } from '../inspector/NodeInspector';
+import { fetchBlob } from '../verifier/walrusBlob';
+import type { ArtifactRow } from '../domain/types';
 
 function StageStrip({ stage, error }: { stage: string; error?: string }) {
   if (stage === 'idle') return null;
@@ -38,6 +41,7 @@ export function LineagePage() {
   const queryClient = useQueryClient();
   const rfRef = useRef<ReactFlowInstance | null>(null);
   const prevStageRef = useRef('');
+  const [selected, setSelected] = useState<ArtifactRow | null>(null);
 
   // Invalidate graph query exactly once when we reach 'indexed'
   useEffect(() => {
@@ -49,8 +53,31 @@ export function LineagePage() {
     }
   }, [state.stage, queryClient, wsId]);
 
+  // Eager verify-all: prime the LRU cache so per-node useVerify resolves without re-fetch
+  useEffect(() => {
+    if (!data) return;
+    for (const node of data.nodes) {
+      fetchBlob(node.walrusBlobIdHex).catch(() => { /* badge will show cannot-verify; never throw */ });
+    }
+  }, [data]);
+
   const highlightedId =
     state.stage === 'indexed' || state.stage === 'focused' ? state.artifactId : undefined;
+
+  const handleNodeClick = useCallback((artifact: ArtifactRow) => {
+    setSelected(artifact);
+    if (!rfRef.current) return;
+    const nodes = rfRef.current.getNodes();
+    const node = nodes.find((n) => n.id === artifact.artifactId);
+    if (node) {
+      // Nudge left ~190px (half drawer width) so selected node isn't occluded
+      rfRef.current.setCenter(
+        node.position.x + (node.width ?? 120) / 2 - 190,
+        node.position.y + (node.height ?? 60) / 2,
+        { zoom: 1.2, duration: 400 },
+      );
+    }
+  }, []);
 
   const handleFocus = useCallback(() => {
     if (!state.artifactId || !rfRef.current) return;
@@ -93,8 +120,8 @@ export function LineagePage() {
             </div>
           )}
         </aside>
-        {/* Canvas */}
-        <div className="flex-1 h-full">
+        {/* Canvas + NodeInspector drawer */}
+        <div className="relative flex-1 h-full">
           {isLoading && <div className="p-6 text-text-mid">Loading lineage…</div>}
           {isError && <div className="p-6 text-error">Failed to load lineage.</div>}
           {!isLoading && !isError && (!data || data.nodes.length === 0) && (
@@ -105,8 +132,10 @@ export function LineagePage() {
               graph={data}
               highlightedId={highlightedId}
               onReady={(rf) => { rfRef.current = rf; }}
+              onNodeClick={handleNodeClick}
             />
           )}
+          <NodeInspector artifact={selected} onClose={() => setSelected(null)} />
         </div>
       </div>
     </div>
