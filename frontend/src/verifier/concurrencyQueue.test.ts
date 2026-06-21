@@ -15,11 +15,17 @@ describe('createQueue', () => {
         active--;
       }),
     );
-    // let microtasks schedule
     await new Promise((r) => setTimeout(r, 0));
+    // at most `limit` may have started before any release
     expect(peak).toBeLessThanOrEqual(4);
-    release.forEach((r) => r());
+    // progressively drain: release whatever has queued, let the queue admit the next batch, repeat
+    let i = 0;
+    while (i < 10) {
+      while (i < release.length) release[i++]();
+      await new Promise((r) => setTimeout(r, 0));
+    }
     await Promise.all(tasks);
+    // with 10 tasks and limit 4, the queue must have saturated at exactly 4 concurrent
     expect(peak).toBe(4);
   });
 });
