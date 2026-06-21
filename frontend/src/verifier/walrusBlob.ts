@@ -15,11 +15,13 @@ export function aggregatorUrl(blobIdHex: string): string {
 }
 
 const cache = new Map<string, Uint8Array>(); // keyed by blobId hex
+const inflight = new Map<string, Promise<FetchOutcome>>();
 const queue = createQueue(4);
 
 // Test-only: reset the in-memory LRU between tests. Tree-shaken from prod (unused at runtime).
 export function __testClearCache() {
   cache.clear();
+  inflight.clear();
 }
 
 async function doFetch(blobIdHex: string): Promise<FetchOutcome> {
@@ -48,6 +50,10 @@ export function fetchBlob(blobIdHex: string, opts?: { bypassCache?: boolean }): 
   if (!opts?.bypassCache) {
     const hit = cache.get(blobIdHex);
     if (hit) return Promise.resolve({ status: 'ok', bytes: hit });
+    const pending = inflight.get(blobIdHex);
+    if (pending) return pending;
   }
-  return queue(() => doFetch(blobIdHex));
+  const p = queue(() => doFetch(blobIdHex)).finally(() => inflight.delete(blobIdHex));
+  if (!opts?.bypassCache) inflight.set(blobIdHex, p);
+  return p;
 }

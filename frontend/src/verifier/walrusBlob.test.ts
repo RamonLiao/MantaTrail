@@ -42,4 +42,16 @@ describe('walrusBlob', () => {
     await fetchBlob(HEX, { bypassCache: true });
     expect(f).toHaveBeenCalledTimes(2);
   });
+  it('dedups concurrent in-flight fetches for the same blobId (single network call)', async () => {
+    let resolve!: (r: Response) => void;
+    const f = vi.fn(() => new Promise<Response>((res) => { resolve = res; }));
+    vi.stubGlobal('fetch', f);
+    const p1 = fetchBlob(HEX);
+    const p2 = fetchBlob(HEX);
+    resolve(new Response(new Uint8Array([7]), { status: 200 }));
+    const [o1, o2] = await Promise.all([p1, p2]);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(o1).toEqual({ status: 'ok', bytes: new Uint8Array([7]) });
+    expect(o2).toEqual({ status: 'ok', bytes: new Uint8Array([7]) });
+  });
 });
