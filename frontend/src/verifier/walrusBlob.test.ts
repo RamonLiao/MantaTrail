@@ -10,8 +10,9 @@ beforeEach(() => {
 });
 
 describe('walrusBlob', () => {
-  it('builds the aggregator url from blobId hex (path centralized for e2e flip)', () => {
-    expect(aggregatorUrl(HEX)).toMatch(/^https:\/\/agg\.example\/v1\//);
+  it('builds the aggregator url from blobId hex on the confirmed /v1/blobs/ route', () => {
+    // e2e-confirmed (2026-06-22): aggregator serves blobs at /v1/blobs/<base64url>, not /v1/<id>.
+    expect(aggregatorUrl(HEX)).toMatch(/^https:\/\/agg\.example\/v1\/blobs\/[A-Za-z0-9_-]{43}$/);
   });
   it('returns ok + bytes on 200', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 })));

@@ -42,6 +42,7 @@ export function LineagePage() {
   const rfRef = useRef<ReactFlowInstance | null>(null);
   const prevStageRef = useRef('');
   const [selected, setSelected] = useState<ArtifactRow | null>(null);
+  const [navCollapsed, setNavCollapsed] = useState(false);
 
   // Invalidate graph query exactly once when we reach 'indexed'
   useEffect(() => {
@@ -96,8 +97,30 @@ export function LineagePage() {
     <div className="flex flex-col h-full">
       <StageStrip stage={state.stage} error={state.error} />
       <div className="flex flex-1 overflow-hidden">
-        {/* Sidebar */}
+        {/* Sidebar (collapsible) */}
+        {navCollapsed ? (
+          <div className="w-8 flex-shrink-0 border-r border-border bg-surface flex flex-col items-center pt-3">
+            <button
+              aria-label="Expand panel"
+              onClick={() => setNavCollapsed(false)}
+              className="text-white/50 hover:text-white"
+              title="Expand panel"
+            >
+              ›
+            </button>
+          </div>
+        ) : (
         <aside className="w-72 flex-shrink-0 border-r border-border bg-surface flex flex-col overflow-y-auto">
+          <div className="flex justify-end px-2 pt-2">
+            <button
+              aria-label="Collapse panel"
+              onClick={() => setNavCollapsed(true)}
+              className="text-white/50 hover:text-white"
+              title="Collapse panel"
+            >
+              ‹
+            </button>
+          </div>
           <BacktestForm onRun={run} />
           {(state.stage === 'error' || state.stage === 'timeout') && lastParams && (
             <div className="px-4 pb-4">
@@ -120,6 +143,7 @@ export function LineagePage() {
             </div>
           )}
         </aside>
+        )}
         {/* Canvas + NodeInspector drawer */}
         <div className="relative flex-1 h-full">
           {isLoading && <div className="p-6 text-text-mid">Loading lineage…</div>}
