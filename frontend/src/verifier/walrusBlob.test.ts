@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { aggregatorUrl, fetchBlob } from './walrusBlob';
+import { aggregatorUrl, fetchBlob, __testClearCache } from './walrusBlob';
 
 const HEX = 'ab'.repeat(32);
 
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.stubEnv('VITE_WALRUS_AGGREGATOR', 'https://agg.example');
+  __testClearCache();
 });
 
 describe('walrusBlob', () => {

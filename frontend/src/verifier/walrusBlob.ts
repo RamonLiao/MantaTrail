@@ -17,7 +17,7 @@ export function aggregatorUrl(blobIdHex: string): string {
 const cache = new Map<string, Uint8Array>(); // keyed by blobId hex
 const queue = createQueue(4);
 
-// For testing: clear the cache
+// Test-only: reset the in-memory LRU between tests. Tree-shaken from prod (unused at runtime).
 export function __testClearCache() {
   cache.clear();
 }
