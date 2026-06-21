@@ -23,3 +23,8 @@ move/**/build/
 *.pyc
 .pytest_cache/
 *.egg-info/
+frontend/node_modules/
+frontend/dist/
+frontend/.playwright-mcp/
+*.png
+**/.playwright-mcp/
