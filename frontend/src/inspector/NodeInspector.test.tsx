@@ -18,6 +18,11 @@ describe('NodeInspector', () => {
     expect(drawer.className).toMatch(/top-12/);    // 48px TopBar
     expect(drawer.className).toMatch(/bottom-7/);   // 28px StatusBar
   });
+  it('exposes a left-edge resize handle so the drawer width is draggable', () => {
+    const { getByRole } = render(<NodeInspector artifact={artifact} onClose={() => {}} />);
+    const handle = getByRole('separator', { name: /resize panel/i });
+    expect(handle.className).toMatch(/cursor-col-resize/);
+  });
   it('close button calls onClose', () => {
     const onClose = vi.fn();
     const { getByRole } = render(<NodeInspector artifact={artifact} onClose={onClose} />);
