@@ -9,9 +9,11 @@ export type FetchOutcome =
 const TIMEOUT_MS = 8000;
 
 // Centralized so the e2e gate (spec §9) can flip /v1/<id> ↔ /v1/blobs/<id> in ONE place.
+// e2e probe (2026-06-22): `/v1/<id>` → bare 404 (route absent); `/v1/blobs/<id>` → structured
+// JSON BLOB_NOT_FOUND (route present). Walrus 1.50 aggregator path is `/v1/blobs/<id>`.
 export function aggregatorUrl(blobIdHex: string): string {
   const agg = import.meta.env.VITE_WALRUS_AGGREGATOR ?? 'https://aggregator.walrus-testnet.walrus.space';
-  return `${agg}/v1/${blobIdHexToBase64Url(blobIdHex)}`;
+  return `${agg}/v1/blobs/${blobIdHexToBase64Url(blobIdHex)}`;
 }
 
 const cache = new Map<string, Uint8Array>(); // keyed by blobId hex
