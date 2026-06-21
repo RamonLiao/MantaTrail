@@ -6,6 +6,8 @@ tasks/lessons.md
 CLAUDE.md
 move-notes.md
 move-task-log.md
+plan.md
+
 
 # secrets / env
 **/.env
