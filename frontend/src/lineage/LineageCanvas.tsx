@@ -3,7 +3,7 @@ import { ReactFlow, Background, Controls, type Node, type Edge, type NodeTypes, 
 import '@xyflow/react/dist/style.css';
 import { layoutGraph } from './layout';
 import { ArtifactNode } from './ArtifactNode';
-import type { Graph } from '../domain/types';
+import type { ArtifactRow, Graph } from '../domain/types';
 
 const nodeTypes = { artifact: ArtifactNode } as unknown as NodeTypes;
 
@@ -11,9 +11,10 @@ interface Props {
   graph: Graph;
   highlightedId?: string;
   onReady?: (rf: ReactFlowInstance) => void;
+  onNodeClick?: (artifact: ArtifactRow) => void;
 }
 
-export function LineageCanvas({ graph, highlightedId, onReady }: Props) {
+export function LineageCanvas({ graph, highlightedId, onReady, onNodeClick }: Props) {
   const { nodes, edges } = useMemo(() => {
     const laid = layoutGraph(graph);
     const flowNodes: Node[] = laid.nodes.map((n) => ({
@@ -32,6 +33,7 @@ export function LineageCanvas({ graph, highlightedId, onReady }: Props) {
         edges={edges}
         nodeTypes={nodeTypes}
         onInit={onReady}
+        onNodeClick={(_, node) => onNodeClick?.((node.data as { artifact: ArtifactRow }).artifact)}
         proOptions={{ hideAttribution: true }}
       >
         <Background color="#1e2a44" gap={24} />
